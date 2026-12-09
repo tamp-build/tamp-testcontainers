@@ -4,6 +4,16 @@ All notable changes to this package are recorded here. [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08 - docker launched by its absolute path
+
+### Security
+
+- **`Testcontainers.Probe` runs `docker info` by its absolute path.** It started a bare `docker`, which the OS looks up again at launch; it now resolves `docker` with Tamp's own PATH walk (`Tool.TryFromPath`) and starts that file (Sonar S4036). A missing CLI is reported exactly as before: "`docker` CLI not found on PATH".
+
+### Changed
+
+- Built against Tamp 1.21.1 (was 1.21.0) and Microsoft.SourceLink.GitHub 11.0.101.
+
 ## [0.2.0] - 2026-11-20 - .NET 11 in, .NET 8 and .NET 9 out
 
 ### Changed
