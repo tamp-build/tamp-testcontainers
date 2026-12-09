@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Tamp;
 
 namespace Tamp.Testcontainers.V4;
 
@@ -181,7 +182,11 @@ public static class Testcontainers
 
     private static (int ExitCode, string Stdout, string Stderr) RunDockerInfo(TimeSpan timeout)
     {
-        var psi = new ProcessStartInfo("docker", "info --format \"{{.ServerVersion}}\"")
+        // Launch the absolute path Tamp's own PATH walk resolves, not a bare "docker" the OS looks up again
+        // (Sonar S4036). Not found is the same FileNotFoundException ProbeCore already reports as "not on PATH".
+        var docker = Tool.TryFromPath("docker")
+            ?? throw new FileNotFoundException("`docker` CLI not found on PATH.");
+        var psi = new ProcessStartInfo(docker.Executable.Value, "info --format \"{{.ServerVersion}}\"")
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
