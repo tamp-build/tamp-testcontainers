@@ -4,6 +4,13 @@ All notable changes to this package are recorded here. [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-25 - built against Tamp 1.21.2
+
+### Changed
+
+- Built against Tamp 1.21.2 (was 1.21.1). No change to the API or to what the package does.
+
+
 ## [0.2.1] - 2026-12-08 - docker launched by its absolute path
 
 ### Security
