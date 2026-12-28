@@ -2,6 +2,7 @@ using Xunit;
 
 namespace Tamp.Testcontainers.V4.Tests;
 
+[Collection(DockerCliCollection.Name)]
 public sealed class TestcontainersTests
 {
     /// <summary>Builder for the injected probe seam — defaults everything to "not present / not in docker / docker info succeeded".</summary>

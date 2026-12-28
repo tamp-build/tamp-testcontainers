@@ -14,7 +14,7 @@ namespace Tamp.Testcontainers.V4;
 /// <param name="IsRunningInsideDocker">The current process is itself running inside a Docker container (cgroup/dockerenv signal).</param>
 /// <param name="DockerSocketAccessible">The Docker socket appears reachable (Unix socket file present OR <c>DOCKER_HOST</c> set to a TCP endpoint).</param>
 /// <param name="DockerHostEndpoint">The endpoint Docker would talk to — <c>/var/run/docker.sock</c>, <c>tcp://...</c>, or <c>npipe://...</c>. <c>null</c> if undetermined.</param>
-/// <param name="DockerInfoOutput">First line of <c>docker info</c> output (or its stderr on failure), truncated. Useful for telemetry / log messages. <c>null</c> when not run.</param>
+/// <param name="DockerInfoOutput">The daemon's server version as <c>docker info</c> printed it, or the first line of its stderr on failure, truncated. Useful for telemetry / log messages. <c>null</c> when not run.</param>
 public sealed record DockerCapability(
     bool IsAvailable,
     string? UnavailableReason,

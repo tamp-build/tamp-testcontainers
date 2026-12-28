@@ -4,6 +4,18 @@ All notable changes to this package are recorded here. [Keep a Changelog](https:
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-28 - a Docker daemon that is down is no longer reported as available
+
+### Fixed
+
+- **`Testcontainers.Probe` and `RequireOrSkip` took exit code 0 of `docker info` as "Docker is available"** (#22). Docker CLI 23.0 through 28.0.4 exits 0 when it cannot reach the daemon: it prints the error on stderr and an empty version on stdout. With one of those CLIs and the daemon stopped, or its socket not readable by the build user, `Probe()` returned `IsAvailable = true`, an `.OnlyWhen(...)` gate let the target run, and `RequireOrSkip()` did not throw. Debian 13 (26.1.5) and Ubuntu 26.04 (27.5.1) package such a CLI. CLI 28.1 and later exits 1 when it cannot connect, but still exits 0 with an empty version when the daemon answers with an error, so there the same wrong answer was possible too.
+
+  Docker now counts as available only when `docker info` exits 0 **and** prints a server version. Otherwise `UnavailableReason` carries the first line of the CLI's error.
+
+- **The output of `docker info` is waited for.** It was read only if it had already arrived at the moment the process ended, so a healthy daemon could be reported with an empty `DockerInfoOutput`.
+
+**After upgrading** there is nothing to change. A target that used to start and then hang or fail on such a machine is now skipped by its `OnlyWhen` gate, or stopped by `RequireOrSkip` with the reason. If a build that "passed" now skips its integration tests, read the reason: the daemon was not reachable before either.
+
 ## [0.2.2] - 2026-12-25 - built against Tamp 1.21.2
 
 ### Changed
