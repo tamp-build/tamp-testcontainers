@@ -46,11 +46,11 @@ public sealed record DockerCapability(
     bool IsRunningInsideDocker,        // /.dockerenv or /proc/1/cgroup
     bool DockerSocketAccessible,       // socket file present or DOCKER_HOST set
     string? DockerHostEndpoint,        // /var/run/docker.sock | tcp://... | npipe://...
-    string? DockerInfoOutput);         // first line of `docker info`, for logs
+    string? DockerInfoOutput);         // server version, or the first line of the error
 ```
 
-It runs `docker info` with a short timeout (default 3s) and inspects
-`/.dockerenv`, `/proc/1/cgroup`, `/var/run/docker.sock`, and
+It runs `docker info --format "{{.ServerVersion}}"` with a short timeout
+(default 3s) and inspects `/.dockerenv`, `/proc/1/cgroup`, `/var/run/docker.sock`, and
 `DOCKER_HOST` env. The order matters — the inside-docker-without-socket
 case short-circuits before we burn 3s on the subprocess.
 
@@ -101,7 +101,8 @@ Target ReportDockerState => _ => _.Executes(() =>
 | `/proc/1/cgroup` mentions `docker` or `containerd` | Process is inside a Docker/containerd container. |
 | `/var/run/docker.sock` exists | Docker socket reachable (Linux + macOS Docker Desktop). |
 | `DOCKER_HOST` env set | Docker daemon at a custom endpoint (e.g. `tcp://...`). Wins over socket detection. |
-| `docker info` exits 0 | Daemon authoritative answer — reachable & permitted. |
+| `docker info` exits 0 **and** prints a server version | Daemon authoritative answer — reachable & permitted. |
+| `docker info` exits 0 with an empty server version | Not available. Docker CLI 23.0–28.0.4 does this when it cannot reach the daemon (down, or no permission); later versions still do when the daemon answers with an error. The error itself is on stderr and ends up in `UnavailableReason`. |
 | `docker info` exits non-zero | Daemon down OR insufficient permissions OR connection failure. |
 
 ## What's NOT in v0.1.0
@@ -122,7 +123,7 @@ Target ReportDockerState => _ => _.Executes(() =>
   testcontainers-dotnet's own surface — this package complements it,
   not replaces it.
 - **Windows named-pipe socket existence check.** Currently relies on
-  `docker info` exit code on Windows (no P/Invoke).
+  the `docker info` result on Windows (no P/Invoke).
 
 ## Releasing
 

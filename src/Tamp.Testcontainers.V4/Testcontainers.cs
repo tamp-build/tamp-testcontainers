@@ -29,9 +29,13 @@ public static class Testcontainers
     /// <summary>
     /// Probe the current process for Docker reachability.
     ///
-    /// <para>Runs <c>docker info</c> with a short timeout (default 3s)
-    /// and inspects environment signals (<c>DOCKER_HOST</c>,
-    /// <c>/.dockerenv</c>, the Unix socket path). Pure: no
+    /// <para>Runs <c>docker info --format "{{.ServerVersion}}"</c> with a
+    /// short timeout (default 3s) and inspects environment signals
+    /// (<c>DOCKER_HOST</c>, <c>/.dockerenv</c>, the Unix socket path).
+    /// Docker is available only when that command exits 0 AND prints a
+    /// server version: Docker CLI 23.0 through 28.0.4 exits 0 with an
+    /// empty version when it cannot reach the daemon, and later versions
+    /// still do when the daemon answers with an error. Pure: no
     /// side-effects beyond reading env and spawning the
     /// <c>docker info</c> subprocess.</para>
     /// </summary>
@@ -51,9 +55,11 @@ public static class Testcontainers
     /// a skip.
     /// </summary>
     /// <param name="hint">Optional caller-supplied hint appended to the error message.</param>
-    public static void RequireOrSkip(string? hint = null)
+    public static void RequireOrSkip(string? hint = null) => ThrowIfUnavailable(Probe(), hint);
+
+    /// <summary>The verdict half of <see cref="RequireOrSkip"/>, over a probe result that is already there.</summary>
+    internal static void ThrowIfUnavailable(DockerCapability cap, string? hint)
     {
-        var cap = Probe();
         if (cap.IsAvailable) return;
         var msg = $"Docker not available: {cap.UnavailableReason ?? "unknown reason"}.";
         if (!string.IsNullOrEmpty(hint)) msg += $" Hint: {hint}";
@@ -88,8 +94,8 @@ public static class Testcontainers
                 DockerInfoOutput: null);
         }
 
-        // Try `docker info`. Non-zero exit = daemon unreachable or
-        // permission issue.
+        // Try `docker info`. Non-zero exit, or no server version = daemon
+        // unreachable, daemon in trouble, or permission issue.
         (int exit, string stdout, string stderr) info;
         try
         {
@@ -116,12 +122,20 @@ public static class Testcontainers
                 DockerInfoOutput: null);
         }
 
-        if (info.exit != 0)
+        // The exit code alone is not an answer. Docker CLI 23.0-28.0.4 exits 0 when it cannot reach the daemon, and
+        // every version since 23.0 exits 0 when the daemon answers with an error: the error goes to stderr and the
+        // template is rendered over an empty struct, which leaves a blank line on stdout. A daemon that answered
+        // always has a version, and the CLI prints nothing else on stdout with --format, warnings included.
+        var serverVersion = FirstLine(info.stdout);
+        if (info.exit != 0 || string.IsNullOrWhiteSpace(serverVersion))
         {
             var output = !string.IsNullOrWhiteSpace(info.stderr) ? info.stderr : info.stdout;
+            var what = info.exit != 0
+                ? $"`docker info` exited {info.exit}. "
+                : "`docker info` exited 0 but reported no server version. ";
             return new DockerCapability(
                 IsAvailable: false,
-                UnavailableReason: $"`docker info` exited {info.exit}. " +
+                UnavailableReason: what +
                                    $"Daemon may be down or this user lacks permission. " +
                                    $"First line: {FirstLine(output)}",
                 IsRunningInsideDocker: isInsideDocker,
@@ -136,7 +150,7 @@ public static class Testcontainers
             IsRunningInsideDocker: isInsideDocker,
             DockerSocketAccessible: socketAccessible,
             DockerHostEndpoint: endpoint,
-            DockerInfoOutput: FirstLine(info.stdout));
+            DockerInfoOutput: serverVersion);
     }
 
     private static bool DetectRunningInsideDocker(Func<string, bool> fileExists)
@@ -186,7 +200,21 @@ public static class Testcontainers
         // (Sonar S4036). Not found is the same FileNotFoundException ProbeCore already reports as "not on PATH".
         var docker = Tool.TryFromPath("docker")
             ?? throw new FileNotFoundException("`docker` CLI not found on PATH.");
-        var psi = new ProcessStartInfo(docker.Executable.Value, "info --format \"{{.ServerVersion}}\"")
+        return RunAndCapture(docker.Executable.Value, "info --format \"{{.ServerVersion}}\"", timeout, OutputDrainLimit);
+    }
+
+    /// <summary>How long to wait for the output of a <c>docker info</c> that has already exited. Normally that takes no time at all.</summary>
+    private static readonly TimeSpan OutputDrainLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Runs one command and returns its exit code with everything it wrote. The end of the process and the end of its
+    /// output are two events: the reads can still be under way when the process is gone, so they are awaited, for at
+    /// most <paramref name="drainLimit"/>. Output that never ends is a <see cref="TimeoutException"/>, not an empty string.
+    /// </summary>
+    internal static (int ExitCode, string Stdout, string Stderr) RunAndCapture(
+        string executable, string arguments, TimeSpan timeout, TimeSpan drainLimit)
+    {
+        var psi = new ProcessStartInfo(executable, arguments)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -202,9 +230,9 @@ public static class Testcontainers
             try { p.Kill(entireProcessTree: true); } catch { }
             return (1, stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : "", "timeout");
         }
-        return (p.ExitCode,
-            stdoutTask.IsCompletedSuccessfully ? stdoutTask.Result : "",
-            stderrTask.IsCompletedSuccessfully ? stderrTask.Result : "");
+        if (!Task.WaitAll([stdoutTask, stderrTask], drainLimit))
+            throw new TimeoutException($"it exited {p.ExitCode}, but its output did not end within {drainLimit.TotalSeconds:0}s.");
+        return (p.ExitCode, stdoutTask.Result, stderrTask.Result);
     }
 
     private static string FirstLine(string s)
